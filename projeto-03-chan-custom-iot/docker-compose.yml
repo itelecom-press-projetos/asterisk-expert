@@ -1,0 +1,65 @@
+# docker-compose.yml — stack de teste do chan_custom
+#
+# Sobe Asterisk 22 com módulo compilado + nginx servindo o cliente JS.
+# Use: docker compose up -d
+#      open https://localhost:8443/test.html
+#
+# Em produção, substitua os certs auto-assinados por Let's Encrypt e
+# isole as redes (privada para SIP, pública só para WSS/HTTPS).
+
+services:
+  asterisk:
+    image: andrius/asterisk:22-current
+    container_name: chan-custom-asterisk
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM andrius/asterisk:22-current
+        RUN apt-get update && apt-get install -y \
+            asterisk-dev libwebsockets-dev libssl-dev pkg-config build-essential \
+            && rm -rf /var/lib/apt/lists/*
+        COPY src /tmp/build/src
+        COPY Makefile /tmp/build/Makefile
+        RUN cd /tmp/build && make && make install
+        COPY etc/chan_custom.conf /etc/asterisk/
+    ports:
+      - "8089:8089"     # WSS para clientes IoT
+      - "5060:5060/udp" # SIP (fallback / outbound)
+      - "5038:5038"     # AMI (debug)
+    volumes:
+      - ./certs:/etc/asterisk/keys:ro
+      - ./dialplan/extensions.conf:/etc/asterisk/extensions.conf:ro
+    environment:
+      CHAN_CUSTOM_SECRET: "s3cret-token-trocar-em-prod"
+    networks: [iot-net]
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: chan-custom-tester
+    ports:
+      - "8443:443"
+    volumes:
+      - ./client-js:/usr/share/nginx/html:ro
+      - ./certs/server.crt:/etc/nginx/server.crt:ro
+      - ./certs/server.key:/etc/nginx/server.key:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [iot-net]
+    restart: unless-stopped
+    depends_on: [asterisk]
+
+  # Gerador de cert auto-assinado on-demand (roda 1x e sai).
+  certgen:
+    image: alpine/openssl:latest
+    container_name: chan-custom-certgen
+    volumes:
+      - ./certs:/certs
+    command: >
+      sh -c "test -f /certs/server.crt ||
+             openssl req -x509 -nodes -newkey rsa:2048
+                -keyout /certs/server.key -out /certs/server.crt
+                -days 365 -subj '/CN=localhost'"
+
+networks:
+  iot-net:
+    driver: bridge

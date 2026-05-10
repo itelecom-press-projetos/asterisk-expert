@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>chan_custom — IoT Browser Tester</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2em auto;
+         padding: 1em; background: #f7f7f9; color: #222; }
+  h1 { font-size: 1.4em; margin-bottom: 0.2em; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 8px;
+          padding: 1em; margin: 1em 0; }
+  label { display: block; margin: 0.5em 0 0.2em; font-weight: 600; }
+  input { width: 100%; padding: 0.5em; border: 1px solid #ccc;
+          border-radius: 4px; box-sizing: border-box; }
+  button { padding: 0.6em 1.2em; margin: 0.3em 0.3em 0 0; border: none;
+           border-radius: 4px; background: #2563eb; color: white;
+           cursor: pointer; font-size: 0.95em; }
+  button:disabled { background: #9ca3af; cursor: not-allowed; }
+  button.danger { background: #dc2626; }
+  #log { background: #111; color: #0f0; font-family: monospace;
+         padding: 1em; border-radius: 4px; height: 240px;
+         overflow-y: auto; font-size: 0.85em; }
+  .pill { display: inline-block; padding: 0.2em 0.6em; border-radius: 12px;
+          font-size: 0.8em; font-weight: 600; }
+  .pill.off { background: #fee; color: #c00; }
+  .pill.on  { background: #efe; color: #060; }
+</style>
+</head>
+<body>
+<h1>chan_custom — IoT Browser Tester</h1>
+<p>Conecta via WSS no Asterisk com módulo <code>chan_custom.so</code>,
+faz registro JSON, captura microfone e envia PCM 16 kHz como binary
+frames de 320 bytes. Áudio recebido toca via Web Audio API.</p>
+
+<div class="card">
+  <label>WebSocket URL</label>
+  <input id="url" value="wss://localhost:8089/iot">
+  <label>Peer ID</label>
+  <input id="peerId" value="iot-001">
+  <label>Secret</label>
+  <input id="secret" type="password" value="s3cret-token-trocar-em-prod">
+  <label>Destino (dialplan exten)</label>
+  <input id="dst" value="100">
+  <div style="margin-top: 0.8em;">
+    <span>Status:</span> <span id="status" class="pill off">desconectado</span>
+  </div>
+  <div style="margin-top: 0.8em;">
+    <button id="btnConnect">1. Conectar + Registrar</button>
+    <button id="btnCall" disabled>2. Chamar destino</button>
+    <button id="btnHangup" class="danger" disabled>3. Hangup</button>
+  </div>
+</div>
+
+<div class="card">
+  <strong>Log</strong>
+  <pre id="log"></pre>
+</div>
+
+<script>
+let ws = null, audioCtx = null, micStream = null, micProc = null;
+let playerWorklet = null, sampleQueue = [];
+
+const $ = id => document.getElementById(id);
+const log = msg => {
+  const line = `[${new Date().toISOString().slice(11,19)}] ${msg}\n`;
+  $('log').textContent += line;
+  $('log').scrollTop = $('log').scrollHeight;
+};
+const setStatus = (txt, on) => {
+  $('status').textContent = txt;
+  $('status').className = 'pill ' + (on ? 'on' : 'off');
+};
+
+/* ===== Conversão Float32 ↔ Int16 ===== */
+function f32ToI16(f32) {
+  const i16 = new Int16Array(f32.length);
+  for (let i = 0; i < f32.length; i++) {
+    const s = Math.max(-1, Math.min(1, f32[i]));
+    i16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+  }
+  return i16;
+}
+
+function i16ToF32(i16) {
+  const f32 = new Float32Array(i16.length);
+  for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 0x8000;
+  return f32;
+}
+
+/* ===== Conexão e handshake ===== */
+$('btnConnect').onclick = () => {
+  ws = new WebSocket($('url').value);
+  ws.binaryType = "arraybuffer";
+
+  ws.onopen = () => {
+    log('WS aberto, enviando register…');
+    ws.send(JSON.stringify({
+      action: "register",
+      id:     $('peerId').value,
+      secret: $('secret').value
+    }));
+  };
+
+  ws.onmessage = async (ev) => {
+    if (typeof ev.data === "string") {
+      const msg = JSON.parse(ev.data);
+      log('← ' + ev.data);
+      if (msg.action === "registered" && msg.ok) {
+        setStatus('registrado', true);
+        $('btnCall').disabled = false;
+        await initAudio();
+      } else if (msg.action === "ringing") {
+        log('  …chamando');
+      } else if (msg.action === "answered") {
+        log('  ATENDIDO');
+        $('btnHangup').disabled = false;
+      } else if (msg.action === "hangup") {
+        cleanup();
+      } else if (msg.action === "error") {
+        log('  ERRO: ' + msg.reason);
+        cleanup();
+      }
+    } else {
+      /* Binary frame: PCM 16 kHz Int16 LE */
+      const i16 = new Int16Array(ev.data);
+      sampleQueue.push(i16ToF32(i16));
+    }
+  };
+
+  ws.onerror = e => log('ERRO WS: ' + e.message);
+  ws.onclose = () => {
+    log('WS fechado');
+    cleanup();
+  };
+};
+
+/* ===== Setup de áudio (mic + player) ===== */
+async function initAudio() {
+  audioCtx = new AudioContext({ sampleRate: 16000 });
+  micStream = await navigator.mediaDevices.getUserMedia({
+    audio: { sampleRate: 16000, channelCount: 1, echoCancellation: true }
+  });
+  const src = audioCtx.createMediaStreamSource(micStream);
+
+  /* ScriptProcessor é deprecated mas ainda funciona em todos browsers
+     atuais; em produção, trocar por AudioWorklet. */
+  micProc = audioCtx.createScriptProcessor(2048, 1, 1);
+  let buffer = new Int16Array(0);
+
+  micProc.onaudioprocess = (e) => {
+    const f32 = e.inputBuffer.getChannelData(0);
+    const i16 = f32ToI16(f32);
+    /* Acumula até ter 160 samples (320 bytes = 20 ms) */
+    const merged = new Int16Array(buffer.length + i16.length);
+    merged.set(buffer); merged.set(i16, buffer.length);
+    buffer = merged;
+    while (buffer.length >= 160 && ws && ws.readyState === 1) {
+      const chunk = buffer.slice(0, 160);
+      buffer = buffer.slice(160);
+      ws.send(chunk.buffer);
+    }
+  };
+  src.connect(micProc);
+  micProc.connect(audioCtx.destination);
+
+  /* Player de áudio recebido: timer drena sampleQueue */
+  setInterval(playFromQueue, 20);
+  log('Áudio inicializado: 16 kHz mono');
+}
+
+function playFromQueue() {
+  if (!audioCtx || sampleQueue.length === 0) return;
+  const samples = sampleQueue.shift();
+  const buf = audioCtx.createBuffer(1, samples.length, 16000);
+  buf.copyToChannel(samples, 0);
+  const node = audioCtx.createBufferSource();
+  node.buffer = buf;
+  node.connect(audioCtx.destination);
+  node.start();
+}
+
+/* ===== Botões: chamar / hangup ===== */
+$('btnCall').onclick = () => {
+  ws.send(JSON.stringify({ action: "call", dst: $('dst').value }));
+  log('→ call dst=' + $('dst').value);
+};
+
+$('btnHangup').onclick = () => {
+  ws.send(JSON.stringify({ action: "hangup" }));
+  cleanup();
+};
+
+function cleanup() {
+  if (micProc) { micProc.disconnect(); micProc = null; }
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  if (audioCtx) { audioCtx.close(); audioCtx = null; }
+  if (ws && ws.readyState === 1) ws.close();
+  ws = null;
+  setStatus('desconectado', false);
+  $('btnCall').disabled = true;
+  $('btnHangup').disabled = true;
+  sampleQueue = [];
+}
+</script>
+</body>
+</html>

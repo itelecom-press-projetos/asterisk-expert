@@ -1,0 +1,19 @@
+# orchestrator/requirements.txt
+# Pinning conservador — testar antes de bumpar major
+
+anthropic>=0.40.0,<1.0
+faster-whisper>=1.0.0,<2.0
+TTS>=0.22.0,<0.23
+numpy>=1.26,<3.0
+
+# server framework (opcional — main.py usa asyncio puro, mas FastAPI ajuda
+# em endpoints auxiliares de health/metrics)
+fastapi>=0.110.0,<1.0
+uvicorn[standard]>=0.27.0,<1.0
+
+# observabilidade
+prometheus-client>=0.20.0
+statsd>=4.0.1
+
+# VAD recomendado em produção (substitui o detector por energia)
+silero-vad>=5.0

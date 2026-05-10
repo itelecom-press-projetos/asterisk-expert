@@ -1,0 +1,65 @@
+# docker-compose.yml — stack de desenvolvimento do cdr_kafka.
+#
+# Sobe Kafka 3.7 (KRaft, sem Zookeeper) + Asterisk 22 com o módulo
+# cdr_kafka.so volume-montado. Use `docker compose up -d` e depois
+# `./tests/smoke.sh` para validar.
+
+services:
+
+  kafka:
+    image: bitnami/kafka:3.7
+    container_name: cdrk_kafka
+    ports:
+      - "9092:9092"
+      - "9093:9093"
+    environment:
+      # ── Modo KRaft (controller + broker no mesmo nó) ──────────
+      KAFKA_CFG_NODE_ID: "1"
+      KAFKA_CFG_PROCESS_ROLES: "controller,broker"
+      KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_CFG_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      # ── Listeners ─────────────────────────────────────────────
+      KAFKA_CFG_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093"
+      KAFKA_CFG_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092"
+      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      KAFKA_CFG_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      # ── Auto-create topic + retention curto pra dev ───────────
+      KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_CFG_LOG_RETENTION_HOURS: "24"
+      ALLOW_PLAINTEXT_LISTENER: "yes"
+    volumes:
+      - kafka_data:/bitnami/kafka
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  asterisk:
+    image: andrius/asterisk:22-current
+    container_name: cdrk_asterisk
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "5060:5060/udp"
+      - "10000-10100:10000-10100/udp"
+    volumes:
+      # módulo compilado (rode `make` antes)
+      - ./cdr_kafka.so:/usr/lib/asterisk/modules/cdr_kafka.so:ro
+      # config
+      - ./etc/cdr_kafka.conf:/etc/asterisk/cdr_kafka.conf:ro
+      - ./tests/asterisk-extensions.conf:/etc/asterisk/extensions.conf:ro
+    command: ["asterisk", "-fvvvg"]
+
+  # Helper utilitário com kcat e jq para os smoke tests.
+  kcat:
+    image: edenhill/kcat:1.7.1
+    container_name: cdrk_kcat
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["sleep", "infinity"]
+
+volumes:
+  kafka_data:

@@ -1,0 +1,59 @@
+# docker-compose.yml — Asterisk 22 + orchestrator AI IVR
+#
+# Uso:
+#   export ANTHROPIC_API_KEY=sk-ant-...
+#   docker-compose up -d
+#   docker-compose logs -f orchestrator
+#
+# Para usar GPU NVIDIA, descomente o bloco "deploy:" do orchestrator
+# e instale nvidia-container-toolkit no host.
+
+version: "3.9"
+
+services:
+  orchestrator:
+    build:
+      context: ./orchestrator
+      dockerfile: Dockerfile
+    image: ai-ivr-orchestrator:0.1
+    container_name: ai_ivr_orchestrator
+    restart: unless-stopped
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - WHISPER_MODEL=${WHISPER_MODEL:-large-v3}
+      - DEVICE=${DEVICE:-cpu}
+      - LISTEN_PORT=9092
+      - LOG_LEVEL=info
+    ports:
+      - "9092:9092"
+    volumes:
+      - whisper-models:/models
+    networks:
+      - aiivr
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+  asterisk:
+    image: andrius/asterisk:22-current
+    container_name: ai_ivr_asterisk
+    restart: unless-stopped
+    depends_on:
+      - orchestrator
+    network_mode: host           # SIP/RTP precisa de host networking
+    volumes:
+      - ./etc/ai_ivr.conf:/etc/asterisk/ai_ivr.conf:ro
+      - ./tests/dialplan-test.cfg:/etc/asterisk/extensions_custom.conf:ro
+      - ./build/app_ai_ivr.so:/usr/lib/asterisk/modules/app_ai_ivr.so:ro
+    command: ["asterisk", "-fvvvg"]
+
+volumes:
+  whisper-models:
+
+networks:
+  aiivr:
+    driver: bridge

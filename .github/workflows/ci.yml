@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-projects:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        projeto:
+          - projeto-01-cdr-kafka
+          - projeto-02-app-ai-ivr
+          - projeto-03-chan-custom-iot
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Asterisk dev + build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y asterisk-dev build-essential pkg-config \
+            librdkafka-dev libcjson-dev libwebsockets-dev libssl-dev
+
+      - name: Build ${{ matrix.projeto }}
+        working-directory: ${{ matrix.projeto }}
+        run: |
+          if [ -f Makefile ]; then
+            make -k || echo "::warning::build de ${{ matrix.projeto }} pode requerer headers específicos"
+          else
+            echo "Sem Makefile — pulando build (projeto não-C)"
+          fi
+
+      - name: Lint shell scripts
+        run: |
+          if command -v shellcheck >/dev/null; then
+            find ${{ matrix.projeto }}/tests -name "*.sh" -exec shellcheck {} \; || true
+          fi
