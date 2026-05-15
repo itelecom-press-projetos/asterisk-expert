@@ -1,0 +1,33 @@
+# docker-compose.yml — Stack de teste para func_geoip
+#
+# Sobe Asterisk 22 com módulo compilado + GeoLite2 montado.
+#
+# Pré-requisito: rodar `bash data/download.sh` (ou baixar manualmente) antes,
+# para que data/GeoLite2-City.mmdb exista.
+#
+# Uso:
+#   docker-compose up --build
+#   docker-compose exec asterisk asterisk -rx "core show function GEOIP"
+#   docker-compose exec asterisk asterisk -rx "dialplan show geoip-demo"
+
+version: "3.8"
+
+services:
+  asterisk:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: itelecom-press/asterisk-geoip:22
+    container_name: asterisk-geoip
+    network_mode: host
+    volumes:
+      - ./data:/var/lib/asterisk/geoip:ro
+      - ./etc/func_geoip.conf:/etc/asterisk/func_geoip.conf:ro
+      - ./etc/extensions.conf.sample:/etc/asterisk/extensions_geoip.conf:ro
+    environment:
+      - TZ=America/Sao_Paulo
+    healthcheck:
+      test: ["CMD", "asterisk", "-rx", "core show function GEOIP"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

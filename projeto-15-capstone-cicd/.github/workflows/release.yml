@@ -1,0 +1,69 @@
+name: release (semantic-release on tag v*)
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+jobs:
+  release:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build module (Asterisk 22)
+        uses: docker://ghcr.io/asterisk/asterisk-dev:22
+        with:
+          args: make -C src
+
+      - name: Setup Node (semantic-release)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install semantic-release
+        run: |
+          npm install -g semantic-release \
+            @semantic-release/changelog \
+            @semantic-release/git \
+            @semantic-release/exec
+
+      - name: Generate changelog + GH release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: semantic-release
+
+      - name: Build .deb
+        run: |
+          sudo apt-get install -y dpkg-dev
+          mkdir -p deb/usr/lib/asterisk/modules deb/DEBIAN
+          cp src/app_capstone.so deb/usr/lib/asterisk/modules/
+          sed "s/__VERSION__/${GITHUB_REF_NAME#v}/" deploy/deb/control \
+            > deb/DEBIAN/control
+          dpkg-deb --build deb \
+            asterisk-modules-capstone_${GITHUB_REF_NAME#v}.deb
+
+      - name: Attach .deb to GH release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" \
+             asterisk-modules-capstone_*.deb --clobber
+
+      - name: Login + push container image
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+            ghcr.io/${{ github.repository }}:latest

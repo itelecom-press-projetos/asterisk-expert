@@ -1,0 +1,112 @@
+---
+###############################################################################
+# Role: opensips — instala OpenSIPS 3.5 (apt) + módulos para dispatcher/geoip2
+###############################################################################
+
+- name: Dependências
+  apt:
+    name:
+      - gnupg
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - libmaxminddb-dev
+    state: present
+    update_cache: yes
+
+- name: Adicionar chave do repositório OpenSIPS
+  apt_key:
+    url: https://apt.opensips.org/opensips-org.gpg
+    state: present
+
+- name: Adicionar repositório OpenSIPS 3.5
+  apt_repository:
+    repo: "deb https://apt.opensips.org bookworm 3.5-releases"
+    state: present
+    filename: opensips
+
+- name: Instalar OpenSIPS + módulos
+  apt:
+    name:
+      - opensips
+      - opensips-geoip2-module
+      - opensips-dispatcher-module
+      - opensips-rtpengine-module
+      - opensips-tls-module
+      - opensips-cli
+    state: present
+    update_cache: yes
+
+- name: Diretório para GeoIP2 mmdb
+  file:
+    path: /etc/opensips/geoip
+    state: directory
+    owner: opensips
+    group: opensips
+    mode: '0755'
+
+- name: Baixar base GeoLite2-City (free, MaxMind)
+  get_url:
+    url: "{{ geoip_mmdb_url | default('https://git.io/GeoLite2-City.mmdb') }}"
+    dest: /etc/opensips/geoip/GeoLite2-City.mmdb
+    mode: '0644'
+  ignore_errors: yes   # Requer license key MaxMind em prod; deixe stub
+
+- name: Copiar opensips.cfg
+  copy:
+    src: "../../../opensips/opensips.cfg"
+    dest: /etc/opensips/opensips.cfg
+    owner: opensips
+    group: opensips
+    mode: '0640'
+  notify: restart opensips
+
+- name: Copiar dispatcher.list
+  copy:
+    src: "../../../opensips/dispatcher.list"
+    dest: /etc/opensips/dispatcher.list
+    owner: opensips
+    group: opensips
+    mode: '0640'
+  notify: restart opensips
+
+- name: Copiar geoip2.cfg (snippet incluído pelo opensips.cfg)
+  copy:
+    src: "../../../opensips/geoip2.cfg"
+    dest: /etc/opensips/geoip2.cfg
+    owner: opensips
+    group: opensips
+    mode: '0640'
+  notify: restart opensips
+
+- name: Substituir placeholders dos IPs Asterisk no dispatcher.list
+  replace:
+    path: /etc/opensips/dispatcher.list
+    regexp: "{{ item.placeholder }}"
+    replace: "{{ item.value }}"
+  loop:
+    - { placeholder: "ASTERISK_US_IP", value: "{{ hostvars[groups['us_east_1'][0]].inventory_hostname }}" }
+    - { placeholder: "ASTERISK_SA_IP", value: "{{ hostvars[groups['sa_east_1'][0]].inventory_hostname }}" }
+    - { placeholder: "ASTERISK_EU_IP", value: "{{ hostvars[groups['eu_west_1'][0]].inventory_hostname }}" }
+  notify: restart opensips
+
+- name: UFW — permitir SIP UDP
+  ufw: { rule: allow, port: '5060', proto: udp }
+  tags: firewall
+
+- name: UFW — permitir SIP TLS
+  ufw: { rule: allow, port: '5061', proto: tcp }
+  tags: firewall
+
+- name: Habilitar e iniciar OpenSIPS
+  systemd:
+    name: opensips
+    enabled: yes
+    state: started
+    daemon_reload: yes
+
+- name: restart opensips
+  systemd:
+    name: opensips
+    state: restarted
+  listen: restart opensips

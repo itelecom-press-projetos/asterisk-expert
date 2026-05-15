@@ -1,0 +1,49 @@
+# /etc/systemd/system/asterisk.service.d/override.conf
+#
+# Drop-in systemd para isolar o processo Asterisk em um conjunto fixo de
+# cores, dar prioridade de I/O em tempo real para o RTP, e protegê-lo do
+# OOM killer.
+#
+# Instalar:
+#   sudo mkdir -p /etc/systemd/system/asterisk.service.d
+#   sudo cp asterisk.service.override \
+#           /etc/systemd/system/asterisk.service.d/override.conf
+#   sudo systemctl daemon-reload
+#   sudo systemctl restart asterisk
+#
+# Validar:
+#   systemctl show asterisk | grep -E '^(CPUAffinity|IOScheduling|OOMScoreAdjust)='
+#   taskset -cp $(pgrep -f /usr/sbin/asterisk)
+
+[Service]
+# ---- CPU pinning ----
+# Amarra o processo aos cores 0-7. Em servidor 2-socket, escolher cores que
+# pertencem todos a mesma NUMA node (verificar com `lscpu -e` ou `numactl -H`).
+# Se host tem 16 cores e 2 NUMA nodes (0-7 / 8-15), 0-7 mantém Asterisk
+# inteiro na node 0.
+CPUAffinity=0-7
+
+# ---- I/O scheduling ----
+# Realtime class garante que I/O do RTP nao espera disco/log saturado.
+# Priority 2 = alta mas nao maxima (deixa headroom para kernel threads).
+IOSchedulingClass=realtime
+IOSchedulingPriority=2
+
+# ---- OOM protection ----
+# OOMScoreAdjust=-500 reduz drasticamente a chance do Asterisk ser morto
+# em pressao de memoria. -1000 = imune; -500 = priorizar matar outros antes.
+OOMScoreAdjust=-500
+
+# ---- Limits ----
+# RT priority ate 99 (necessario se chan_pjsip usar SCHED_FIFO em alguma thread)
+LimitRTPRIO=99
+# Nice -20 = prioridade maxima de CPU scheduling
+LimitNICE=-20
+# File descriptors — Asterisk pode abrir muitos sockets em alta densidade
+LimitNOFILE=65535
+# Memlock — pinning de paginas para evitar swap em RTP buffers
+LimitMEMLOCK=infinity
+
+# ---- Restart policy ----
+Restart=on-failure
+RestartSec=5s

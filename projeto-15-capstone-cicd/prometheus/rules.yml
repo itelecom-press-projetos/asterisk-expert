@@ -1,0 +1,57 @@
+# prometheus/rules.yml - alertas do Projeto 15 Capstone
+#
+# Carrega via prometheus.yml:
+#   rule_files:
+#     - /etc/prometheus/rules.yml
+
+groups:
+  - name: capstone-module
+    interval: 30s
+    rules:
+      - alert: CapstoneErrorRate
+        expr: |
+          (
+            rate(capstone_playback_total{decision=~"error|.*-error"}[5m])
+            /
+            clamp_min(rate(capstone_playback_total[5m]), 1e-9)
+          ) > 0.01
+        for: 5m
+        labels:
+          severity: warning
+          service: capstone
+        annotations:
+          summary: "Capstone com >1% erro nos ultimos 5 min"
+          description: |
+            O modulo capstone esta retornando erro em mais de 1% das
+            chamadas. Investigue: 1) ARI conectado? (curl handler:8000/healthz)
+            2) modulo carregado? (asterisk -rx 'module show like capstone')
+            3) log: grep "Capstone:" /var/log/asterisk/full | tail -50
+          runbook: "https://itelecompress.com/runbooks/capstone-error-rate"
+
+      - alert: CapstonePlaybackSlow
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(capstone_playback_seconds_bucket[10m])) by (le)
+          ) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          service: capstone
+        annotations:
+          summary: "Capstone playback p99 > 500ms"
+          description: |
+            Latencia do POST playback degradada. Suspeitas: ARI lento,
+            cache de disposition cheio, ou GIL contention no handler.
+
+      - alert: CapstoneHandlerDown
+        expr: up{job="capstone-handler"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: capstone
+        annotations:
+          summary: "Handler ARI do capstone down ha >1 min"
+          description: |
+            Sem o handler nao ha bridge ARI - chamadas vao para Stasis
+            mas nao recebem playback decidido. Restart com docker compose
+            restart handler.

@@ -1,0 +1,75 @@
+# docker-compose.yml — stack de teste do codec_custom
+#
+# Sobe um Asterisk 22 sobre debian:trixie, instala asterisk-dev,
+# compila o módulo a partir de src/Makefile e copia config + sample
+# audio. O serviço SIPp roda apenas sob demanda (profile testing)
+# para originar chamadas e exercitar o codec.
+#
+# Uso:
+#   docker compose up -d --build
+#   docker compose exec asterisk asterisk -rx "core show translation"
+#   docker compose --profile testing run --rm sipp
+#
+# Limpeza: docker compose down -v
+
+services:
+  asterisk:
+    image: codec-custom-asterisk:local
+    container_name: codec-custom-asterisk
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM debian:trixie-slim
+
+        ENV DEBIAN_FRONTEND=noninteractive
+        RUN apt-get update && apt-get install -y --no-install-recommends \
+                asterisk asterisk-modules asterisk-dev \
+                build-essential pkg-config \
+                sox \
+            && rm -rf /var/lib/apt/lists/*
+
+        # Build do módulo out-of-tree
+        COPY src      /tmp/build/src
+        COPY Makefile /tmp/build/Makefile
+        COPY etc      /tmp/build/etc
+        RUN cd /tmp/build && make && make install
+
+        # Config + arquivos de áudio de demo
+        COPY etc/codec_custom.conf      /etc/asterisk/codec_custom.conf
+        COPY etc/extensions.conf.sample /etc/asterisk/extensions.conf
+
+        # Pré-popula um arquivo demo-telco16.telco16 (1 s 1 kHz @ 16 kHz)
+        RUN sox -n -r 16000 -c 1 -b 16 -e signed-integer \
+                /var/lib/asterisk/sounds/en/demo-telco16.telco16 \
+                synth 1 sine 1000 vol 0.3
+
+        EXPOSE 5060/udp 5060/tcp 5038/tcp 10000-10100/udp
+
+        CMD ["asterisk", "-fvvvgc"]
+    ports:
+      - "5060:5060/udp"   # SIP
+      - "5060:5060/tcp"   # SIP/TCP
+      - "5038:5038"       # AMI (debug)
+      - "10000-10100:10000-10100/udp"  # RTP
+    volumes:
+      - ./etc/codec_custom.conf:/etc/asterisk/codec_custom.conf:ro
+      - ./etc/extensions.conf.sample:/etc/asterisk/extensions.conf:ro
+      - ./tests/sample-frame.raw:/var/lib/asterisk/sounds/en/test-frame.raw:ro
+    networks: [codec-net]
+    restart: unless-stopped
+
+  # SIPp — gerador de chamada para exercitar o codec.
+  # Não sobe por default; rode com: docker compose --profile testing run --rm sipp
+  sipp:
+    image: ctaloi/sipp:latest
+    container_name: codec-custom-sipp
+    profiles: ["testing"]
+    networks: [codec-net]
+    depends_on: [asterisk]
+    command: >
+      -sn uac -d 2000 -s 2000 -l 1 -m 1
+      -mi 0.0.0.0 -p 5070 asterisk:5060
+
+networks:
+  codec-net:
+    driver: bridge

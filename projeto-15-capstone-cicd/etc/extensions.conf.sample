@@ -1,0 +1,53 @@
+; extensions.conf.sample - Projeto 15 Capstone iTelecom Press
+;
+; Demonstra os tres pontos de extensao do app_capstone.so num mesmo
+; dialplan: a app Capstone(playback,...), a funcao CAPSTONE(metric) e
+; o redirecionamento de Stasis para o handler ARI externo.
+;
+; Como instalar:
+;   cp extensions.conf.sample /etc/asterisk/extensions.conf
+;   asterisk -rx "dialplan reload"
+
+[globals]
+; prompts por padrao em /var/lib/asterisk/sounds
+DEFAULT_PROMPT=welcome
+FALLBACK_PROMPT=vm-goodbye
+
+; ---------------------------------------------------------------------
+; Contexto principal: chamadas de entrada vao para Capstone playback
+; smart, depois passam para Stasis (handler.py decide proximos passos).
+; ---------------------------------------------------------------------
+[capstone-inbound]
+exten => _X.,1,NoOp(== capstone inbound caller=${CALLERID(num)} ==)
+ same => n,Answer()
+ same => n,Set(__CAPSTONE_UID=${UNIQUEID})
+ same => n,Capstone(playback,${DEFAULT_PROMPT},${FALLBACK_PROMPT})
+ same => n,Stasis(capstone-app)
+ same => n,Hangup()
+
+; ---------------------------------------------------------------------
+; Extensao de teste/debug: imprime metricas do modulo via funcao custom.
+; Util em CI - o smoke.sh disca aqui e valida via grep no log.
+; ---------------------------------------------------------------------
+[capstone-test]
+exten => 9000,1,NoOp(== capstone test ==)
+ same => n,Answer()
+ same => n,Verbose(2, capstone calls_total=${CAPSTONE(calls_total)})
+ same => n,Verbose(2, capstone error=${CAPSTONE(error)} rate=${CAPSTONE(error_rate)})
+ same => n,Capstone(playback,${DEFAULT_PROMPT})
+ same => n,Hangup()
+
+; Forca caminho "fallback" para teste: seta CAPSTONE_PREV_DISP antes
+; da chamada na app Capstone, que entao escolhe o fallback prompt.
+exten => 9001,1,NoOp(== capstone test forca fallback ==)
+ same => n,Answer()
+ same => n,Set(CAPSTONE_PREV_DISP=BUSY)
+ same => n,Capstone(playback,${DEFAULT_PROMPT},${FALLBACK_PROMPT})
+ same => n,Hangup()
+
+; ---------------------------------------------------------------------
+; h-extension: rede de seguranca - se o canal cair antes do playback
+; terminar, ainda assim incrementa o CDR userfield com hangup-abrupt.
+; ---------------------------------------------------------------------
+exten => h,1,NoOp(== capstone h-extension ==)
+ same => n,Verbose(2, capstone hangup cause=${HANGUPCAUSE})

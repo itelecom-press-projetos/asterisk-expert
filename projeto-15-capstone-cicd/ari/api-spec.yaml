@@ -1,0 +1,92 @@
+openapi: 3.0.3
+info:
+  title: Capstone ARI Bridge
+  description: |
+    Bridge customizada que expoe operacoes especificas do projeto capstone
+    sem precisar de patch no res_ari oficial do Asterisk. O handler FastAPI
+    abre WebSocket Stasis com o Asterisk e replica como REST proprio.
+  version: 1.0.0
+  contact:
+    name: iTelecom Press
+    url: https://itelecompress.com
+  license:
+    name: CC BY-NC 4.0
+    url: https://creativecommons.org/licenses/by-nc/4.0/
+
+servers:
+  - url: http://localhost:8000
+    description: dev local
+  - url: http://capstone-handler.internal:8000
+    description: dentro da rede docker-compose
+
+paths:
+  /capstone/playback/{channelId}:
+    post:
+      summary: Aciona playback smart num canal especifico
+      description: |
+        Decide internamente entre defaultPrompt e fallbackPrompt com base
+        no estado mantido pelo handler (cache de ultimas chamadas).
+      parameters:
+        - in: path
+          name: channelId
+          required: true
+          schema:
+            type: string
+          description: UNIQUEID do canal alvo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaybackRequest'
+      responses:
+        '200':
+          description: Playback decidido e enviado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackDecision'
+        '404':
+          description: Canal nao encontrado
+        '503':
+          description: Asterisk indisponivel
+
+  /metrics:
+    get:
+      summary: Prometheus scrape endpoint
+      responses:
+        '200':
+          description: Texto formato Prometheus exposition
+          content:
+            text/plain: {}
+
+  /healthz:
+    get:
+      summary: Liveness probe
+      responses:
+        '200':
+          description: OK
+
+components:
+  schemas:
+    PlaybackRequest:
+      type: object
+      required: [defaultPrompt]
+      properties:
+        defaultPrompt:
+          type: string
+          example: welcome
+        fallbackPrompt:
+          type: string
+          example: vm-goodbye
+    PlaybackDecision:
+      type: object
+      properties:
+        channelId:
+          type: string
+        decided:
+          type: string
+          description: nome do prompt escolhido
+        reason:
+          type: string
+          enum: [default, last-call-busy, last-call-congestion]

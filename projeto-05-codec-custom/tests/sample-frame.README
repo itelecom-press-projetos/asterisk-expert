@@ -1,0 +1,30 @@
+sample-frame.raw — frame de áudio para teste
+============================================
+
+Conteúdo:
+  1 segundo de senoide @ 1 kHz, PCM linear signed 16-bit little-endian,
+  16 000 Hz mono. Total: 32 000 bytes (16 000 samples × 2 bytes).
+
+Sequência de uso:
+  - O smoke test não precisa do arquivo (Echo() do dialplan basta).
+  - Para gerar tráfego real via SIPp ou ffmpeg, este arquivo serve
+    como payload constante de teste.
+
+Como regenerar
+--------------
+
+  # via sox (mais didático)
+  sox -n -r 16000 -c 1 -b 16 -e signed-integer sample-frame.raw \
+      synth 1 sine 1000 vol 0.3
+
+  # via ffmpeg (fallback)
+  ffmpeg -f lavfi -i "sine=frequency=1000:duration=1:sample_rate=16000" \
+         -ac 1 -f s16le -acodec pcm_s16le sample-frame.raw
+
+  # validar:
+  od -A d -t d2 sample-frame.raw | head -5
+  # deve mostrar valores int16 oscilando ±9800 (vol=0.3)
+
+Para um "frame único de 20 ms" (320 samples, 640 bytes):
+
+  head -c 640 sample-frame.raw > one-frame.raw

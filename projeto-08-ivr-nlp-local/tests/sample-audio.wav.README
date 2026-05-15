@@ -1,0 +1,24 @@
+sample-audio.wav — placeholder
+
+Este projeto não distribui sample-audio.wav (binário grande, sem valor
+no Git). Gere localmente:
+
+# macOS
+say "qual meu saldo" -o sample-audio.aiff
+ffmpeg -i sample-audio.aiff -ar 8000 -ac 1 -acodec pcm_s16le sample-audio.wav
+
+# Linux (espeak-ng)
+espeak-ng -v pt-br "qual meu saldo" -w sample-audio-44k.wav
+ffmpeg -i sample-audio-44k.wav -ar 8000 -ac 1 -acodec pcm_s16le sample-audio.wav
+
+# Verificar formato (deve ser 8 kHz, mono, PCM s16le)
+file sample-audio.wav
+# sample-audio.wav: RIFF (little-endian) data, WAVE audio, Microsoft PCM,
+# 16 bit, mono 8000 Hz
+
+Variações sugeridas para teste de cada intent:
+  "qual meu saldo"                     -> intent=saldo
+  "preciso da segunda via do boleto"   -> intent=segunda_via
+  "quero falar com atendente"          -> intent=atendente
+  "obrigado pode desligar"             -> intent=encerrar
+  "blablabla coisa estranha"           -> intent=fallback

@@ -1,0 +1,99 @@
+# =====================================================================
+# docker-compose.yml — stack multi-tenant single-instance.
+#
+# Sobe:
+#   asterisk    : Asterisk 22 com pjsip.conf/extensions.conf montados
+#   postgres    : Postgres 16 com schema.sql aplicado no init
+#   nginx-rtmp  : recording sink por tenant (RTMP -> /recordings/<tenant>/)
+#
+# Uso:
+#   docker compose up -d
+#   docker compose exec postgres psql -U postgres -f /docker-entrypoint-initdb.d/schema.sql
+#   ./scripts/provision-tenant.sh acme 100 5
+#   ./tests/multi-tenant-isolation.sh
+# =====================================================================
+
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: mt-postgres
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: asterisk
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./scripts/schema.sql:/docker-entrypoint-initdb.d/00-schema.sql:ro
+    networks: [mt-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d asterisk"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  asterisk:
+    image: andrius/asterisk:22-current
+    container_name: mt-asterisk
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "5060:5060/udp"   # SIP default
+      - "5070:5070/udp"   # tenant acme
+      - "5071:5071/udp"   # tenant contoso
+      - "5072:5072/udp"   # tenant initech
+      - "10000-10100:10000-10100/udp"  # RTP (range curto para teste)
+      - "5038:5038"       # AMI
+    volumes:
+      - ./etc/pjsip.conf:/etc/asterisk/pjsip.conf:ro
+      - ./etc/extensions.conf:/etc/asterisk/extensions.conf:ro
+      - ./etc/cdr.conf:/etc/asterisk/cdr.conf:ro
+      - ./etc/cdr_pgsql.conf:/etc/asterisk/cdr_pgsql.conf:ro
+      - ./logs:/var/log/asterisk
+      - ./recordings:/var/spool/asterisk/recordings
+    environment:
+      PGHOST: postgres
+      PGUSER: cdr_writer
+      PGPASSWORD: CHANGE_ME_cdr_writer
+      PGDATABASE: asterisk
+    networks: [mt-net]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "asterisk -rx 'core show version' >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  nginx-rtmp:
+    image: tiangolo/nginx-rtmp:latest
+    container_name: mt-nginx-rtmp
+    ports:
+      - "1935:1935"   # RTMP ingest
+      - "8080:8080"   # stat
+    volumes:
+      - ./recordings:/var/spool/asterisk/recordings
+    networks: [mt-net]
+    restart: unless-stopped
+    # NOTA: Asterisk usa MixMonitor local (wav). nginx-rtmp aqui serve
+    # como sink opcional caso o tenant queira streaming para gravacao
+    # remota (live transcript, etc). E' opt-in via dialplan.
+
+  # SIPp test runner — usado por tests/multi-tenant-isolation.sh
+  sipp:
+    image: ctaloi/sipp:latest
+    container_name: mt-sipp
+    profiles: ["test"]
+    volumes:
+      - ./tests:/tests:ro
+    networks: [mt-net]
+    entrypoint: ["sleep", "infinity"]
+
+networks:
+  mt-net:
+    driver: bridge
+
+volumes:
+  pg-data:

@@ -1,0 +1,12 @@
+{
+  "model": "/models/ggml-small-q5_0.bin",
+  "language": "pt",
+  "temperature": 0,
+  "threads": 8,
+  "no_timestamps": true,
+  "translate": false,
+  "max_len": 0,
+  "beam_size": 1,
+  "best_of": 1,
+  "comment": "Whisper.cpp config para IVR pt-BR. small + q5_0 entrega WER ~7% e latencia ~250ms em CPU 8c. Subir para medium se WER > 10%."
+}

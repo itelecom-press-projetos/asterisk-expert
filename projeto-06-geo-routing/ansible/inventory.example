@@ -1,0 +1,27 @@
+# Inventory de exemplo — substitua os IPs pelos outputs do Terraform
+# Gere a versão pronta com:
+#   terraform -chdir=../terraform output -raw ansible_inventory_snippet
+
+[us_east_1]
+54.0.0.1 ansible_user=admin region=us-east-1
+
+[sa_east_1]
+177.0.0.1 ansible_user=admin region=sa-east-1
+
+[eu_west_1]
+52.0.0.1 ansible_user=admin region=eu-west-1
+
+[opensips]
+54.0.0.10 ansible_user=admin role=edge
+
+# Agrupamento lógico: 'asterisk' contém os 3 nós regionais
+[asterisk:children]
+us_east_1
+sa_east_1
+eu_west_1
+
+# Variáveis globais
+[all:vars]
+ansible_python_interpreter=/usr/bin/python3
+ansible_ssh_common_args='-o StrictHostKeyChecking=no'
+opensips_lb_ip=54.0.0.10

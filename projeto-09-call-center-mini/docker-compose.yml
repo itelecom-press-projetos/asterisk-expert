@@ -1,0 +1,110 @@
+# =============================================================================
+# Mini Call Center — full stack
+#   - asterisk 22 (build próprio com mod_pjsip + app_queue + cel)
+#   - postgres 16 (queue_log + recordings + agent_states)
+#   - redis 7    (KPI rolling window)
+#   - wallboard  (FastAPI + SSE)
+#   - recorder   (CEL → Postgres indexer)
+#   - nginx      (serve frontend + proxy /events para wallboard)
+# =============================================================================
+version: "3.9"
+
+services:
+
+  asterisk:
+    image: andrius/asterisk:22-current
+    container_name: cc-asterisk
+    volumes:
+      - ./etc:/etc/asterisk:ro
+      - asterisk-recordings:/var/spool/asterisk/recordings
+      - asterisk-log:/var/log/asterisk
+    ports:
+      - "5060:5060/udp"
+      - "10000-10100:10000-10100/udp"
+      - "8088:8088"        # ARI HTTP
+      - "5038:5038"        # AMI
+    networks: [ cc ]
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: cc-postgres
+    environment:
+      POSTGRES_USER: callcenter
+      POSTGRES_PASSWORD: cc
+      POSTGRES_DB: callcenter
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./backend/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    ports: [ "5432:5432" ]
+    networks: [ cc ]
+    healthcheck:
+      test: [ "CMD", "pg_isready", "-U", "callcenter" ]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: cc-redis
+    command: redis-server --save "" --appendonly no    # cache puro, sem persist
+    networks: [ cc ]
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      retries: 5
+
+  wallboard:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.wallboard
+    container_name: cc-wallboard
+    environment:
+      ARI_HOST: asterisk
+      ARI_PORT: "8088"
+      ARI_USER: ariuser
+      ARI_PASS: aripass
+      ARI_APP: wallboard
+      REDIS_URL: redis://redis:6379/0
+      SLA_TARGET_SECONDS: "20"
+    depends_on:
+      asterisk: { condition: service_started }
+      redis:    { condition: service_healthy }
+    ports: [ "8000:8000" ]
+    networks: [ cc ]
+    restart: unless-stopped
+
+  recorder:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.recorder
+    container_name: cc-recorder
+    environment:
+      AMI_HOST: asterisk
+      AMI_PORT: "5038"
+      AMI_USER: recorder
+      AMI_PASS: recpass
+      PG_DSN: postgresql://callcenter:cc@postgres:5432/callcenter
+    depends_on:
+      postgres: { condition: service_healthy }
+      asterisk: { condition: service_started }
+    networks: [ cc ]
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: cc-nginx
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports: [ "8080:80" ]
+    depends_on: [ wallboard ]
+    networks: [ cc ]
+
+networks:
+  cc:
+    driver: bridge
+
+volumes:
+  asterisk-recordings:
+  asterisk-log:
+  postgres-data:

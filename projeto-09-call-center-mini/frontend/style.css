@@ -1,0 +1,133 @@
+/* ----------------------------------------------------------------------------
+   Mini Call Center wallboard styles
+   Dark theme, high contrast — suitable for big TV in operations room.
+   ---------------------------------------------------------------------------- */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+    background: #0e1116;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+    padding: 20px;
+}
+
+header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #30363d;
+    padding-bottom: 12px;
+    margin-bottom: 24px;
+}
+
+h1 { font-size: 1.6rem; font-weight: 600; }
+
+.conn-state { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: #6e7681; }
+.dot.ok { background: #3fb950; box-shadow: 0 0 6px #3fb950; }
+.dot.fail { background: #f85149; animation: blink 1s infinite; }
+
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+.ts { color: #8b949e; font-size: 0.85rem; }
+
+main {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 32px;
+}
+
+section { background: #161b22; padding: 20px; border-radius: 8px; }
+section h2 { font-size: 1.1rem; margin-bottom: 16px; color: #c9d1d9; font-weight: 500; }
+
+/* ---------------------------------------------------------------------------
+   Cards de filas
+   --------------------------------------------------------------------------- */
+.cards, .sla-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 16px;
+}
+
+.card {
+    background: #1c2128;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    padding: 16px;
+    transition: border-color 0.3s;
+}
+
+.card.alert {
+    border-color: #f85149;
+    box-shadow: 0 0 12px rgba(248, 81, 73, 0.3);
+}
+
+.card h3 {
+    font-size: 0.85rem;
+    color: #8b949e;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    margin-bottom: 8px;
+}
+
+.card .big {
+    font-size: 3rem;
+    font-weight: 700;
+    line-height: 1;
+    color: #58a6ff;
+}
+
+.card.alert .big { color: #f85149; }
+
+.card .label { color: #8b949e; font-size: 0.85rem; margin-top: 4px; }
+
+.card .metrics {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 12px;
+    font-size: 0.85rem;
+    color: #c9d1d9;
+}
+
+/* ---------------------------------------------------------------------------
+   Grid de agentes
+   --------------------------------------------------------------------------- */
+.agent-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: 8px;
+}
+
+.agent {
+    background: #21262d;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 12px 8px;
+    text-align: center;
+    transition: all 0.2s;
+}
+
+.agent b { display: block; font-size: 1.4rem; }
+.agent small { display: block; color: #8b949e; font-size: 0.75rem; margin-top: 4px; }
+
+.agent.state-not-in-use, .agent.state-not_inuse { border-color: #3fb950; }
+.agent.state-not-in-use b, .agent.state-not_inuse b { color: #3fb950; }
+
+.agent.state-in-use, .agent.state-inuse { border-color: #d29922; background: #2d2509; }
+.agent.state-in-use b, .agent.state-inuse b { color: #d29922; }
+
+.agent.state-ringing { border-color: #58a6ff; animation: ringing 0.6s infinite; }
+@keyframes ringing { 0%, 100% { background: #161b22; } 50% { background: #1f6feb; } }
+
+.agent.state-offline b { color: #6e7681; }
+
+footer {
+    margin-top: 32px;
+    padding-top: 16px;
+    border-top: 1px solid #30363d;
+    text-align: center;
+    color: #8b949e;
+}

@@ -1,0 +1,60 @@
+# docker-compose.yml — ambiente local (sem kernel forwarding)
+# para reproduzir o bench em escala reduzida (~500 CPS).
+#
+# Uso:
+#   docker compose up -d
+#   docker compose exec sipp /scripts/run.sh asterisk:5060
+#
+# Limitações vs prod:
+#   - rtpengine roda em modo userland (sem xt_RTPENGINE no Docker Desktop)
+#   - sysctls não aplicáveis dentro do container; só validam estrutura
+#   - máximo realista: ~500 CPS sustentado
+
+services:
+  asterisk:
+    image: andrius/asterisk:22-current
+    container_name: ast-highload
+    network_mode: host
+    volumes:
+      - ./asterisk/asterisk.conf:/etc/asterisk/asterisk.conf:ro
+      - ./asterisk/pjsip.conf:/etc/asterisk/pjsip.conf:ro
+      - ./asterisk/extensions.conf:/etc/asterisk/extensions.conf:ro
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    restart: unless-stopped
+
+  rtpengine:
+    image: drachtio/rtpengine:latest
+    container_name: rtpengine-local
+    network_mode: host
+    volumes:
+      - ./rtpengine/rtpengine.conf:/etc/rtpengine/rtpengine.conf:ro
+    command: >
+      --interface=127.0.0.1
+      --listen-ng=127.0.0.1:2223
+      --port-min=30000 --port-max=31000
+      --log-level=6
+    restart: unless-stopped
+
+  sipp:
+    image: ctaloi/sipp:latest
+    container_name: sipp-bench
+    network_mode: host
+    volumes:
+      - ./benchmarks:/scripts:ro
+      - ./out:/out
+    working_dir: /out
+    entrypoint: ["/bin/sh", "-c", "tail -f /dev/null"]   # idle; rodar bench via exec
+
+  prom-exporter:
+    image: prom/node-exporter:latest
+    container_name: node-exporter
+    network_mode: host
+    pid: host
+    command:
+      - '--path.rootfs=/host'
+    volumes:
+      - /:/host:ro,rslave
+    restart: unless-stopped

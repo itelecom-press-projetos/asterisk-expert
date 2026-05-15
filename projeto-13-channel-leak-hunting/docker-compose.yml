@@ -1,0 +1,74 @@
+#
+# docker-compose.yml — projeto-13-channel-leak-hunting
+#
+# Stack local para reproduzir e diagnosticar o leak:
+#   asterisk    — PBX com módulo carregado, headers, build tools
+#   bpftrace    — container privilegiado com bpftrace + kernel headers
+#   sipp        — gerador de carga
+#   prometheus  — coleta métricas
+#
+# Uso:
+#   docker compose up -d
+#   docker compose exec asterisk make install-leaky
+#   docker compose exec sipp /work/benchmarks/run-leak-test.sh leaky
+#
+# Cuidado: bpftrace exige --privileged e kernel BTF no HOST (não no
+# container). Em Mac/Windows com Docker Desktop, bpftrace NÃO funciona
+# — use uma VM Linux.
+#
+version: "3.9"
+
+services:
+
+  asterisk:
+    image: andrius/asterisk:22.0
+    container_name: leak-asterisk
+    hostname: pbx
+    network_mode: host
+    volumes:
+      - ./src:/work/src:ro
+      - ./Makefile:/work/Makefile:ro
+      - ./benchmarks:/work/benchmarks:ro
+      - ./tests:/work/tests:ro
+      - ./etc/extensions.conf.sample:/etc/asterisk/extensions-leak.conf:ro
+    working_dir: /work
+    cap_add:
+      - SYS_PTRACE        # gdb attach
+      - SYS_ADMIN         # bpftrace dentro deste container (opcional)
+    command: >
+      bash -c "apt-get update &&
+               apt-get install -y asterisk-dev gcc make procps lsof &&
+               make &&
+               asterisk -fcvvv"
+
+  bpftrace:
+    image: quay.io/iovisor/bpftrace:latest
+    container_name: leak-bpftrace
+    privileged: true
+    pid: "host"           # ver pids do host (asterisk)
+    network_mode: host
+    volumes:
+      - ./tools/bpftrace:/scripts:ro
+      - /lib/modules:/lib/modules:ro
+      - /sys/kernel/debug:/sys/kernel/debug:ro
+      - /usr/sbin/asterisk:/usr/sbin/asterisk:ro
+    command: ["sleep", "infinity"]    # exec scripts manualmente
+
+  sipp:
+    image: ctaloi/sipp:latest
+    container_name: leak-sipp
+    network_mode: host
+    volumes:
+      - ./benchmarks:/work/benchmarks:ro
+    working_dir: /work
+    command: ["sleep", "infinity"]
+
+  prometheus:
+    image: prom/prometheus:v2.50.1
+    container_name: leak-prometheus
+    network_mode: host
+    volumes:
+      - ./prometheus/asterisk_exporter.yaml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=24h"

@@ -1,0 +1,27 @@
+; /etc/asterisk/extconfig.conf — roteamento de famílias realtime para engines.
+;
+; Sintaxe: <família> => <engine>,<database-name-no-engine>
+;
+; Para este projeto, o engine se chama "redis" (nome registrado em
+; ast_config_engine.name). O segundo argumento é um label livre que o
+; engine recebe; aqui usamos "asterisk-cluster" como identificador
+; semântico do cluster Redis alvo.
+
+[settings]
+
+; ── PJSIP via Redis (lookup hot-path) ─────────────────────────────────
+ps_endpoints     => redis,asterisk-cluster
+ps_auths         => redis,asterisk-cluster
+ps_aors          => redis,asterisk-cluster
+ps_contacts      => redis,asterisk-cluster
+ps_domain_aliases       => redis,asterisk-cluster
+ps_endpoint_id_ips      => redis,asterisk-cluster
+ps_registrations        => redis,asterisk-cluster
+
+; ── Queues / queue members (opcional) ─────────────────────────────────
+; queues          => redis,asterisk-cluster
+; queue_members   => redis,asterisk-cluster
+
+; ── Voicemail / extensions (NÃO recomendado em Redis sem cuidado) ─────
+; voicemail       => redis,asterisk-cluster
+; extensions      => redis,asterisk-cluster

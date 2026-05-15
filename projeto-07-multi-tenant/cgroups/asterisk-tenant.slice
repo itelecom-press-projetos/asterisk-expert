@@ -1,0 +1,39 @@
+# =====================================================================
+# asterisk-tenant.slice — systemd slice pai para tenants Asterisk.
+#
+# Instalar em: /etc/systemd/system/asterisk-tenant.slice
+#
+# Cada tenant ganha um filho:
+#   asterisk-tenant-acme.slice    (CPUQuota=200%, MemoryMax=2G)
+#   asterisk-tenant-contoso.slice
+#   asterisk-tenant-initech.slice
+#
+# Helpers em cgroups/install-cgroups.sh geram os filhos a partir deste
+# template e movem os threads/PIDs Asterisk para a slice certa via
+# cgclassify (libcgroup-tools).
+#
+# Requer kernel >= 5.2 (cgroups v2 unified hierarchy).
+# Em distros antigas, ver fallback em README.md (cgroup v1 + cgexec).
+# =====================================================================
+
+[Unit]
+Description=iTelecom multi-tenant Asterisk slice (parent)
+Before=slices.target
+DefaultDependencies=no
+
+[Slice]
+# Limites do pool inteiro (somatorio de todos os tenants).
+CPUAccounting=yes
+MemoryAccounting=yes
+IOAccounting=yes
+TasksAccounting=yes
+
+CPUQuota=800%
+MemoryMax=16G
+TasksMax=8192
+
+# Por tenant: criar filho asterisk-tenant-<id>.slice com:
+#   CPUQuota=200%
+#   MemoryMax=2G
+#   TasksMax=1024
+# (install-cgroups.sh faz isso para acme/contoso/initech.)

@@ -1,0 +1,58 @@
+# asterisk-exporter.yml
+# Configuração do prometheus-asterisk-exporter para o nó de alta carga.
+# Repo: github.com/MyGodIsHe/asterisk-prometheus-exporter
+#
+# Métricas-chave para alta carga:
+#   - asterisk_calls_active        (concurrent)
+#   - asterisk_calls_per_second    (CPS — derivado de rate())
+#   - asterisk_taskprocessor_queue_depth   (gargalo silencioso)
+#   - asterisk_pjsip_endpoints_online
+#   - asterisk_rtp_packets_dropped (correlaciona com nf_conntrack)
+
+exporter:
+  listen_address: "0.0.0.0:9700"
+  metrics_path: "/metrics"
+
+asterisk:
+  host: "127.0.0.1"
+  ami_port: 5038
+  ami_username: "prom_exporter"
+  ami_secret: "${AMI_SECRET}"   # injetar via env
+  collect_interval: 15s
+
+# === Coletores ativos ===
+collectors:
+  - core_stats                  # calls active, channels, uptime
+  - taskprocessor               # depth, low_water, high_water
+  - pjsip_endpoints             # online/offline
+  - pjsip_contacts              # registered devices
+  - rtp                         # packets sent/recv/dropped/lost
+
+# === Prometheus scrape config (referência, vai em prometheus.yml) ===
+# scrape_configs:
+#   - job_name: 'asterisk'
+#     scrape_interval: 15s
+#     static_configs:
+#       - targets:
+#           - 'asterisk-sip-01:9700'
+#           - 'asterisk-sip-02:9700'
+
+# === Alertas recomendados (Prometheus alerting rules) ===
+# groups:
+#   - name: asterisk-highload
+#     rules:
+#       - alert: AsteriskCPSHigh
+#         expr: rate(asterisk_calls_active[1m]) > 4500
+#         for: 2m
+#         annotations:
+#           summary: "CPS perto do limite (>4500)"
+#       - alert: TaskprocessorBacklog
+#         expr: max(asterisk_taskprocessor_queue_depth) > 500
+#         for: 1m
+#         annotations:
+#           summary: "Backlog em taskprocessor — gargalo na app"
+#       - alert: RTPPacketLoss
+#         expr: rate(asterisk_rtp_packets_dropped[1m]) > 100
+#         for: 1m
+#         annotations:
+#           summary: "RTP drop > 100 pps — checar NIC/conntrack"

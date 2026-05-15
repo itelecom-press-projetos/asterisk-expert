@@ -1,0 +1,73 @@
+# docker-compose.yml — stack de desenvolvimento do res_config_redis.
+#
+# Sobe Redis 7-alpine + Asterisk 22 (debian:trixie + asterisk-modules)
+# com o módulo res_config_redis.so volume-montado.
+#
+# Uso:
+#   make                                       # compila res_config_redis.so
+#   docker compose up -d
+#   ./scripts/migrate-from-mysql.py --seed     # popula com 3 endpoints fake
+#   ./tests/smoke.sh
+
+services:
+
+  redis:
+    image: redis:7-alpine
+    container_name: rcfg_redis
+    ports:
+      - "6379:6379"
+    command: >
+      redis-server
+      --appendonly yes
+      --appendfsync everysec
+      --save 300 10
+      --maxmemory 256mb
+      --maxmemory-policy noeviction
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  asterisk:
+    image: debian:trixie
+    container_name: rcfg_asterisk
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "5060:5060/udp"
+      - "10000-10100:10000-10100/udp"
+    volumes:
+      # módulo compilado (rode `make` antes)
+      - ./res_config_redis.so:/usr/lib/asterisk/modules/res_config_redis.so:ro
+      # configs
+      - ./etc/res_config_redis.conf:/etc/asterisk/res_config_redis.conf:ro
+      - ./etc/extconfig.conf.sample:/etc/asterisk/extconfig.conf:ro
+      - ./etc/sorcery.conf.sample:/etc/asterisk/sorcery.conf:ro
+      - ./tests/asterisk-extensions.conf:/etc/asterisk/extensions.conf:ro
+    environment:
+      DEBIAN_FRONTEND: noninteractive
+    command: >
+      bash -c "
+        apt-get update -qq &&
+        apt-get install -y --no-install-recommends
+          asterisk asterisk-modules asterisk-config libhiredis1.1.0 &&
+        # patch res_config_redis.conf host (compose service name)
+        sed -i 's/^host = .*/host = redis/' /etc/asterisk/res_config_redis.conf &&
+        asterisk -fvvvg
+      "
+
+  # Helper utilitário com redis-cli para os smoke tests.
+  redis-cli:
+    image: redis:7-alpine
+    container_name: rcfg_redis_cli
+    depends_on:
+      redis:
+        condition: service_healthy
+    entrypoint: ["sleep", "infinity"]
+
+volumes:
+  redis_data:

@@ -1,0 +1,37 @@
+; extensions.conf.sample — exemplos de uso de ${GEOIP(...)}
+;
+; Cole o conteúdo deste arquivo em /etc/asterisk/extensions.conf ou faça
+; #include "extensions_geoip.conf" no seu dialplan principal.
+
+[geoip-demo]
+; Lookup simples: descobre o país do CLI antes de discar
+exten => _X.,1,NoOp(== GEOIP demo — origem=${CALLERID(num)})
+ same => n,Set(PAIS_ORIGEM=${GEOIP(country,${CHANNEL(rtpsource)})})
+ same => n,Set(CIDADE=${GEOIP(city,${CHANNEL(rtpsource)})})
+ same => n,Set(ASN=${GEOIP(asn,${CHANNEL(rtpsource)})})
+ same => n,Verbose(1, GEOIP: pais=${PAIS_ORIGEM} cidade=${CIDADE} asn=${ASN})
+ same => n,Hangup()
+
+[geoip-antifraude]
+; Bloqueia chamadas em que CLI brasileiro chega de IP estrangeiro
+; (geo-mismatch — padrão clássico de fraude de spoofing)
+exten => _X.,1,Set(PAIS_IP=${GEOIP(country,${CHANNEL(rtpsource)})})
+ same => n,GotoIf($["${PAIS_IP}" != "BR"]?suspeita,1)
+ same => n,Dial(PJSIP/${EXTEN}@tronco-saida)
+ same => n,Hangup()
+
+exten => suspeita,1,NoOp(== Geo-mismatch: CLI BR de IP ${PAIS_IP})
+ same => n,Playback(custom/fraude-bloqueio)
+ same => n,Hangup()
+
+[geoip-tarifacao]
+; Aplica accountcode internacional quando destino não é BR
+exten => _XXXXXXXXXXX,1,Set(PAIS_DEST=${GEOIP(country,${EXTEN})})
+ same => n,GotoIf($["${PAIS_DEST}" = "BR"]?nacional:internacional)
+ same => n(nacional),Set(CDR(accountcode)=tarifa-nacional)
+ same => n,Goto(disca,1)
+ same => n(internacional),Set(CDR(accountcode)=tarifa-intl-${PAIS_DEST})
+ same => n,Goto(disca,1)
+
+exten => disca,1,Dial(PJSIP/${EXTEN}@tronco-saida)
+ same => n,Hangup()

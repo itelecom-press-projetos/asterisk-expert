@@ -1,0 +1,35 @@
+; extensions.conf — contexto [ivr-nlp]
+;
+; Entry point: chamada chega em 1000 e é entregue ao Stasis app.
+; O handler externo (ari_ivr_handler.py) processa e devolve a
+; chamada via continueInDialplan com INTENT_RESULT setado.
+
+[ivr-nlp]
+; Entrada principal
+exten => 1000,1,NoOp(IVR NLP — caller=${CALLERID(num)})
+ same => n,Answer()
+ same => n,Stasis(ivr-handler)
+ same => n,NoOp(returned from Stasis intent=${INTENT_RESULT})
+ same => n,Hangup()
+
+; Branches por intent (continue do handler aterriza aqui)
+exten => saldo,1,NoOp(intent saldo)
+ same => n,Playback(custom/saldo-disponivel)
+ same => n,Hangup()
+
+exten => segunda_via,1,NoOp(intent segunda_via)
+ same => n,Playback(custom/segunda-via-gerada)
+ same => n,Hangup()
+
+exten => atendente,1,NoOp(intent atendente)
+ same => n,Queue(suporte-humano)
+ same => n,Hangup()
+
+exten => encerrar,1,NoOp(intent encerrar)
+ same => n,Playback(custom/encerramento)
+ same => n,Hangup()
+
+exten => fallback,1,NoOp(fallback — não classificado)
+ same => n,Playback(custom/transferindo-atendente)
+ same => n,Queue(suporte-humano)
+ same => n,Hangup()

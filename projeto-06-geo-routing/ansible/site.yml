@@ -1,0 +1,88 @@
+---
+###############################################################################
+# projeto-06-geo-routing — playbook principal
+#
+# Provisiona Asterisk 22 nas 3 regiões e OpenSIPS 3.5 no edge LB.
+# Pré-requisito: Terraform aplicado, `inventory` populado com os IPs do output.
+#
+# Uso:
+#   ansible-playbook -i inventory.example site.yml --private-key ~/.ssh/id_ed25519
+###############################################################################
+
+- name: Bootstrap comum (todos os hosts)
+  hosts: all
+  become: yes
+  gather_facts: yes
+  vars:
+    timezone: UTC
+  tasks:
+    - name: Atualizar cache de pacotes
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Instalar utilitários base
+      apt:
+        name:
+          - curl
+          - wget
+          - vim
+          - htop
+          - tcpdump
+          - net-tools
+          - ufw
+          - awscli
+        state: present
+
+    - name: Configurar timezone
+      timezone:
+        name: "{{ timezone }}"
+
+    - name: Habilitar UFW (firewall)
+      ufw:
+        state: enabled
+        policy: deny
+        direction: incoming
+      tags: firewall
+
+    - name: UFW — permitir SSH
+      ufw: { rule: allow, port: '22', proto: tcp }
+      tags: firewall
+
+- name: Provisionar Asterisk em cada região
+  hosts: asterisk
+  become: yes
+  roles:
+    - role: asterisk
+      asterisk_region: "{{ region | default('unknown') }}"
+
+- name: Provisionar OpenSIPS edge
+  hosts: opensips
+  become: yes
+  roles:
+    - role: opensips
+
+- name: Validar serviços
+  hosts: all
+  become: yes
+  tasks:
+    - name: Verificar Asterisk ativo
+      command: systemctl is-active asterisk
+      register: ast_status
+      when: "'asterisk' in group_names"
+      changed_when: false
+      failed_when: ast_status.stdout != "active"
+
+    - name: Verificar OpenSIPS ativo
+      command: systemctl is-active opensips
+      register: ops_status
+      when: "'opensips' in group_names"
+      changed_when: false
+      failed_when: ops_status.stdout != "active"
+
+    - name: Resumo
+      debug:
+        msg: >-
+          Host {{ inventory_hostname }} OK |
+          grupo={{ group_names | join(',') }} |
+          região={{ region | default('n/a') }}

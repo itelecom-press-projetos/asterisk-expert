@@ -1,0 +1,30 @@
+# /etc/opensips/dispatcher.list — projeto-06-geo-routing
+#
+# Formato: setid destination flags priority attrs
+#   setid     1 = us-east-1   2 = eu-west-1   3 = sa-east-1
+#   priority  10 = ativo local      5 = backup cross-region
+#   attrs     k=v;k=v (region, weight, backup)
+#
+# Os placeholders ASTERISK_*_IP são substituídos pelo Ansible
+# (role opensips, task "Substituir placeholders"). Em modo local
+# (docker-compose), reescrever manualmente para os nomes de serviço.
+#
+# REGRA-CHAVE: cada setid tem entries primárias (priority=10) E uma
+# entry de backup priority=5 apontando para outro setid. Quando todos
+# primários estão down, ds_select_dst cai pro backup → failover
+# cross-region automático sem script externo.
+
+# ---- setid 1 : us-east-1 (principal) ----
+1 sip:ASTERISK_US_IP:5060 0 10 weight=50;region=us-east-1
+1 sip:ASTERISK_EU_IP:5060 0 5  weight=100;region=eu-west-1;backup=1
+1 sip:ASTERISK_SA_IP:5060 0 5  weight=100;region=sa-east-1;backup=1
+
+# ---- setid 2 : eu-west-1 (principal) ----
+2 sip:ASTERISK_EU_IP:5060 0 10 weight=50;region=eu-west-1
+2 sip:ASTERISK_US_IP:5060 0 5  weight=100;region=us-east-1;backup=1
+2 sip:ASTERISK_SA_IP:5060 0 5  weight=100;region=sa-east-1;backup=1
+
+# ---- setid 3 : sa-east-1 (principal) ----
+3 sip:ASTERISK_SA_IP:5060 0 10 weight=50;region=sa-east-1
+3 sip:ASTERISK_US_IP:5060 0 5  weight=100;region=us-east-1;backup=1
+3 sip:ASTERISK_EU_IP:5060 0 5  weight=100;region=eu-west-1;backup=1

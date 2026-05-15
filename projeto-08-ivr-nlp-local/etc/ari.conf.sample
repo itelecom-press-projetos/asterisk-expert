@@ -1,0 +1,13 @@
+; ari.conf — credenciais ARI para o IVR-NLP handler.
+; Copie para /etc/asterisk/ari.conf e ajuste a senha em produção.
+
+[general]
+enabled = yes
+pretty = yes
+allowed_origins = http://localhost:8088
+
+[ivr]
+type = user
+read_only = no
+password = ivr-secret
+password_format = plain

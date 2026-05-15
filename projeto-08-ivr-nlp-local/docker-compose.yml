@@ -1,0 +1,50 @@
+version: "3.8"
+
+# Stack do Projeto 08 — IVR Inteligente NLP Local.
+#
+# Dois containers:
+#   - asterisk: Asterisk 22 com ARI habilitado em 8088
+#   - ivr-handler: Python 3.11 rodando ari_ivr_handler.py
+#
+# Modelos NÃO entram nas imagens — bind mount de ./models/ no handler.
+# Recordings são partilhados via volume nomeado para o handler ler.
+
+services:
+  asterisk:
+    image: andrius/asterisk:22-current
+    container_name: ivr-asterisk
+    network_mode: host          # SIP/RTP precisa de IP host
+    volumes:
+      - ./etc/extensions.conf.sample:/etc/asterisk/extensions.conf:ro
+      - ./etc/ari.conf.sample:/etc/asterisk/ari.conf:ro
+      - asterisk-recording:/var/spool/asterisk/recording
+      - asterisk-sounds:/var/lib/asterisk/sounds/custom:ro
+    restart: unless-stopped
+
+  ivr-handler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ivr-handler
+    depends_on: [asterisk]
+    network_mode: host          # ARI WS em localhost:8088
+    environment:
+      ARI_URL: http://localhost:8088
+      ARI_USER: ivr
+      ARI_PASS: ivr-secret
+      ARI_APP: ivr-handler
+      RECORDING_DIR: /var/spool/asterisk/recording
+      WHISPER_BIN: /usr/local/bin/whisper-cli
+      WHISPER_MODEL: /models/ggml-small-q5_0.bin
+      PIPER_BIN: /usr/local/bin/piper
+      PIPER_MODEL: /models/pt_BR-faber-medium.onnx
+      OMP_NUM_THREADS: "8"
+    volumes:
+      - ./models:/models:ro
+      - asterisk-recording:/var/spool/asterisk/recording
+      - asterisk-sounds:/var/lib/asterisk/sounds/custom
+    restart: unless-stopped
+
+volumes:
+  asterisk-recording:
+  asterisk-sounds:

@@ -1,0 +1,17 @@
+; ari.conf.sample - Projeto 15 Capstone iTelecom Press
+;
+; Habilita a interface ARI usada pelo handler.py (FastAPI). Em producao,
+; trocar 'capstone'/'changeme' por credencial forte e restringir
+; allowed_origins.
+
+[general]
+enabled        = yes
+pretty         = yes
+allowed_origins = http://localhost:8000
+auth_realm     = capstone-ari
+
+[capstone]
+type     = user
+read_only = no
+password = changeme
+password_format = plain

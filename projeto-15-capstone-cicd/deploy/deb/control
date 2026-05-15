@@ -1,0 +1,18 @@
+Package: asterisk-modules-capstone
+Version: __VERSION__
+Section: comm
+Priority: optional
+Architecture: amd64
+Depends: asterisk (>= 22), libc6 (>= 2.31)
+Recommends: asterisk-modules
+Maintainer: iTelecom Press <contato@itelecompress.com>
+Homepage: https://github.com/itelecom-press-projetos/asterisk-expert
+Description: Asterisk 22 capstone module - Projeto 15
+ Modulo nativo do livro Asterisk 22 Especialista (iTelecom Press) que
+ fornece a aplicacao de dialplan Capstone(playback,...) e a funcao
+ custom CAPSTONE(metric) num unico .so.
+ .
+ Inclui interface ARI customizada (bridge FastAPI separado) e Stasis
+ topic capstone:events.
+ .
+ Veja capitulo 40 do livro para arquitetura e decisoes de design.

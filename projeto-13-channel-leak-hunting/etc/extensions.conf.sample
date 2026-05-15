@@ -1,0 +1,76 @@
+;
+; extensions.conf.sample — projeto-13-channel-leak-hunting
+;
+; Dialplan didático que exercita app_leaky_demo.
+;
+; Como usar:
+;   1) Incluir este arquivo a partir do extensions.conf principal:
+;        #include "extensions-leak.conf"
+;   2) Reload do dialplan:
+;        asterisk -rx "dialplan reload"
+;   3) Disparar 100 chamadas com SIPp apontando para 9001@from-internal
+;        ou rodar o benchmark:
+;        cd benchmarks && ./run-leak-test.sh leaky
+;
+; Estrutura:
+;   [from-internal]  extensões disparadoras (9001, 9002)
+;   [internal]       contexto destino do Local/leak@internal
+;   [leak-loop]      anti-pattern: Goto sem condição de saída (PADRÃO 1)
+;
+
+[from-internal]
+
+; Caminho 1 — invoca o leak deliberado.
+exten => 9001,1,NoOp(Disparando LeakyDemo — espera-se leak na versão bugada)
+ same => n,LeakyDemo()
+ same => n,Hangup()
+
+; Caminho 2 — exercita o padrão "Goto em loop" (não usa o módulo C,
+; mas é o segundo gerador clássico de leak em produção). Em ambiente
+; controlado, deixar rodar 30s e observar "core show channels".
+exten => 9002,1,NoOp(Goto loop — canal vaza ate TIMEOUT(absolute) cair)
+ same => n,Set(TIMEOUT(absolute)=10)
+ same => n,Goto(leak-loop,s,1)
+
+; Caminho 3 — MixMonitor sem StopMixMonitor: leak de fd.
+exten => 9003,1,NoOp(MixMonitor sem stop — leak de file descriptor)
+ same => n,Answer()
+ same => n,MixMonitor(/tmp/leak-${UNIQUEID}.wav)
+ same => n,Wait(2)
+ same => n,Hangup()
+ ; ANTI-PATTERN: sem StopMixMonitor antes do Hangup;
+ ; falta hangup_handler que feche o arquivo.
+
+
+[internal]
+
+; Destino do Local/leak@internal — falha imediatamente para forçar o
+; error path do app_leaky_demo (onde está o bug).
+exten => leak,1,Hangup(31)            ; cause 31 = "Normal, unspecified"
+
+
+[leak-loop]
+
+; Anti-pattern PADRÃO 1: Goto sem decrementar contador.
+; Mantido aqui apenas para demonstração. NÃO use em produção.
+exten => s,1,NoOp(Loop iteration ${EPOCH})
+ same => n,Wait(0.1)
+ same => n,Goto(s,1)                  ; <-- volta sem condicao de saida
+
+
+; --------------------------------------------------------------------
+; Versão CORRIGIDA do contexto 9003 (referência) — com hangup_handler
+; que garante StopMixMonitor em qualquer caminho de hangup.
+;
+; [from-internal]
+; exten => 9013,1,NoOp(MixMonitor + hangup_handler — sem leak)
+;  same => n,Answer()
+;  same => n,Set(CHANNEL(hangup_handler_push)=mixmon-cleanup,s,1)
+;  same => n,MixMonitor(/tmp/safe-${UNIQUEID}.wav)
+;  same => n,Wait(2)
+;  same => n,Hangup()
+;
+; [mixmon-cleanup]
+; exten => s,1,StopMixMonitor()
+;  same => n,Return()
+; --------------------------------------------------------------------

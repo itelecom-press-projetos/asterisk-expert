@@ -1,0 +1,29 @@
+; /etc/asterisk/sorcery.conf — mapeia objetos PJSIP para realtime.
+;
+; Sorcery faz a ponte entre os objetos PJSIP (endpoint, auth, aor) e o
+; storage. Quando o tipo está mapeado para "realtime,<family>", o core
+; consulta o engine cuja família casa em extconfig.conf — neste caso,
+; "redis".
+;
+; A linha abaixo lê: "para o tipo endpoint do módulo res_pjsip, use
+; realtime na família ps_endpoints (que extconfig.conf roteia para redis)".
+
+[res_pjsip]
+endpoint           = realtime,ps_endpoints
+auth               = realtime,ps_auths
+aor                = realtime,ps_aors
+domain_alias       = realtime,ps_domain_aliases
+contact            = realtime,ps_contacts
+identify           = realtime,ps_endpoint_id_ips
+
+[res_pjsip_outbound_registration]
+registration       = realtime,ps_registrations
+
+; ── Notas operacionais ────────────────────────────────────────────────
+; - Mudou um endpoint via HSET? Em PJSIP basta refrescar o cache do
+;   sorcery: `pjsip reload` (ou `pjsip update endpoint <id>` em 22).
+;   O engine não tem cache local; o reload é apenas para o sorcery
+;   re-buscar.
+; - TTLs no Redis: não use EXPIRE em pjsip:endpoints:*. Endpoint que
+;   evapora = chamada que cai. TTL só faz sentido em pjsip:contacts:*
+;   (registro de UA), que já tem seu próprio expires gerenciado.

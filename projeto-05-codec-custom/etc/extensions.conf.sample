@@ -1,0 +1,69 @@
+; /etc/asterisk/extensions.conf  — trecho de demo para codec_custom
+;
+; Contexto mínimo que exercita o codec demo "telco16". Aponte os
+; endpoints PJSIP para este contexto e a chamada usará telco16 ↔ slin16
+; ↔ codec do outro lado (G.711 / Opus / etc.) automaticamente via
+; ast_translator_path().
+;
+; Pré-requisito:
+;   asterisk -rx "module load codec_custom.so"
+;   asterisk -rx "core show translation" | grep telco16
+;
+; Para forçar negociação telco16 no SDP, configure o endpoint PJSIP
+; (pjsip.conf) com:
+;   allow = !all,telco16,slin16,ulaw
+; A ordem importa — o codec primeiro listado é a preferência.
+
+[demo-codec-custom]
+; ============================================================
+; Cenário 1 — Playback de arquivo gravado nativamente em telco16.
+;
+; O arquivo /var/lib/asterisk/sounds/en/demo-telco16.telco16
+; precisa existir. Use o snippet abaixo para gerá-lo a partir de
+; um wav qualquer (host shell, fora do dialplan):
+;
+;   sox source.wav -r 16000 -c 1 -b 16 -e signed-integer \
+;        /var/lib/asterisk/sounds/en/demo-telco16.telco16
+;
+; Asterisk lê pelo nome+extensão; o file player roteia via
+; format_pcm (slin16) e o core insere os translators conforme o
+; codec ativo do canal.
+; ============================================================
+exten => 1000,1,NoOp(== demo telco16: playback nativo ==)
+ same => n,Answer()
+ same => n,Verbose(1,Canal usando codec: ${CHANNEL(audionativeformat)})
+ same => n,Playback(demo-telco16,noanswer)
+ same => n,Hangup()
+
+; ============================================================
+; Cenário 2 — Echo test. Útil para validar round-trip sem
+; depender de outro canal. Se telco16 está no caminho, o core
+; faz telco16→slin16 (in) + slin16→telco16 (out).
+; ============================================================
+exten => 2000,1,NoOp(== demo telco16: echo round-trip ==)
+ same => n,Answer()
+ same => n,Set(CHANNEL(audioreadformat)=telco16)
+ same => n,Set(CHANNEL(audiowriteformat)=telco16)
+ same => n,Echo()
+ same => n,Hangup()
+
+; ============================================================
+; Cenário 3 — Bridge entre dois endpoints PJSIP forçando que o
+; pivot wideband seja exercitado. Disque 3000 e o canal vai
+; tocar para PJSIP/1001 (que deve estar configurado para
+; aceitar telco16).
+; ============================================================
+exten => 3000,1,NoOp(== demo telco16: dial pjsip wideband ==)
+ same => n,Answer()
+ same => n,Dial(PJSIP/1001,30,r)
+ same => n,Hangup()
+
+; ============================================================
+; Cenário 4 — Diagnóstico inline. Mostra o caminho de translation
+; escolhido pelo core para este canal.
+; ============================================================
+exten => 9999,1,NoOp(== diag: caminho de translation ==)
+ same => n,Answer()
+ same => n,System(asterisk -rx "core show translation recalc 10" > /tmp/telco16-path.txt)
+ same => n,Playback(demo-thanks,noanswer)
+ same => n,Hangup()

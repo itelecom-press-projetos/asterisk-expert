@@ -1,0 +1,144 @@
+---
+###############################################################################
+# Role: asterisk — instala Asterisk 22 a partir do repo Sangoma
+###############################################################################
+
+- name: Dependências de build/runtime
+  apt:
+    name:
+      - build-essential
+      - libxml2-dev
+      - libncurses5-dev
+      - libssl-dev
+      - libsqlite3-dev
+      - libjansson-dev
+      - libedit-dev
+      - uuid-dev
+      - libsrtp2-dev
+      - libcurl4-openssl-dev
+      - pkg-config
+      - subversion
+      - git
+      - python3-pip
+    state: present
+    update_cache: yes
+
+- name: Adicionar repositório Sangoma (Asterisk 22)
+  apt_key:
+    url: https://packages.sangoma.com/sangoma-pubkey-r2.txt
+    state: present
+  ignore_errors: yes   # Em algumas regiões pode falhar; cair pro build local
+
+- name: Instalar pacote asterisk (via apt)
+  apt:
+    name: asterisk
+    state: present
+  register: asterisk_pkg
+  ignore_errors: yes
+
+- name: Build out-of-tree do Asterisk 22 (fallback se apt falhar)
+  block:
+    - name: Baixar tarball Asterisk 22
+      get_url:
+        url: https://downloads.asterisk.org/pub/telephony/asterisk/asterisk-22-current.tar.gz
+        dest: /usr/src/asterisk-22.tar.gz
+        mode: '0644'
+
+    - name: Extrair tarball
+      unarchive:
+        src: /usr/src/asterisk-22.tar.gz
+        dest: /usr/src/
+        remote_src: yes
+        creates: /usr/src/asterisk-22.0.0
+
+    - name: Configure
+      command: ./configure --with-jansson-bundled --with-pjproject-bundled
+      args:
+        chdir: /usr/src/asterisk-22.0.0
+        creates: /usr/src/asterisk-22.0.0/menuselect.makeopts
+
+    - name: Build
+      command: make -j2
+      args:
+        chdir: /usr/src/asterisk-22.0.0
+        creates: /usr/src/asterisk-22.0.0/main/asterisk
+
+    - name: Install
+      command: make install
+      args:
+        chdir: /usr/src/asterisk-22.0.0
+        creates: /usr/sbin/asterisk
+
+    - name: Sample configs
+      command: make samples
+      args:
+        chdir: /usr/src/asterisk-22.0.0
+        creates: /etc/asterisk/asterisk.conf
+  when: asterisk_pkg.failed | default(false)
+
+- name: Criar usuário asterisk
+  user:
+    name: asterisk
+    system: yes
+    home: /var/lib/asterisk
+    shell: /usr/sbin/nologin
+    state: present
+
+- name: Diretórios runtime com permissão correta
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: asterisk
+    group: asterisk
+    mode: '0750'
+  loop:
+    - /var/log/asterisk
+    - /var/spool/asterisk
+    - /var/spool/asterisk/monitor
+    - /var/lib/asterisk
+    - /etc/asterisk
+
+- name: Copiar pjsip.conf da região (template por região)
+  copy:
+    src: "../../../asterisk/pjsip-{{ asterisk_region }}.conf"
+    dest: /etc/asterisk/pjsip.conf
+    owner: asterisk
+    group: asterisk
+    mode: '0640'
+  notify: restart asterisk
+  ignore_errors: yes
+
+- name: Copiar extensions.conf
+  copy:
+    src: "../../../asterisk/extensions.conf"
+    dest: /etc/asterisk/extensions.conf
+    owner: asterisk
+    group: asterisk
+    mode: '0640'
+  notify: restart asterisk
+
+- name: UFW — permitir SIP UDP
+  ufw: { rule: allow, port: '5060', proto: udp }
+  tags: firewall
+
+- name: UFW — permitir SIP TLS
+  ufw: { rule: allow, port: '5061', proto: tcp }
+  tags: firewall
+
+- name: UFW — permitir RTP
+  ufw: { rule: allow, port: '10000:20000', proto: udp }
+  tags: firewall
+
+- name: Habilitar e iniciar Asterisk
+  systemd:
+    name: asterisk
+    enabled: yes
+    state: started
+    daemon_reload: yes
+
+# Handler inline (forma simplificada — em produção, mover para handlers/main.yml)
+- name: restart asterisk
+  systemd:
+    name: asterisk
+    state: restarted
+  listen: restart asterisk

@@ -1,0 +1,93 @@
+# =============================================================================
+# docker-compose.yml — Projeto 10: ConfBridge Multi-track
+# =============================================================================
+# Stack:
+#   - asterisk: Asterisk 22 com confbridge.conf + extensions.conf + features.conf
+#   - post-pipeline: container Python+ffmpeg+whisper.cpp orquestrando pós-call
+#   - minio: emulador S3 com lifecycle policy para validar retenção LGPD
+# =============================================================================
+version: "3.9"
+
+services:
+  asterisk:
+    image: andrius/asterisk:22-current
+    container_name: conf-asterisk
+    ports:
+      - "5060:5060/udp"
+      - "10000-10100:10000-10100/udp"   # RTP
+    volumes:
+      - ./etc/confbridge.conf:/etc/asterisk/confbridge.conf:ro
+      - ./etc/extensions.conf:/etc/asterisk/extensions.conf:ro
+      - ./etc/features.conf:/etc/asterisk/features.conf:ro
+      - ./etc/pjsip.conf:/etc/asterisk/pjsip.conf:ro
+      - asterisk-monitor:/var/spool/asterisk/monitor
+    networks:
+      - conf-net
+
+  post-pipeline:
+    build:
+      context: .
+      dockerfile: src/Dockerfile.pipeline
+    container_name: conf-post-pipeline
+    depends_on:
+      - asterisk
+      - minio
+    environment:
+      REC_DIR: /var/spool/asterisk/monitor
+      WORK_DIR: /tmp/conf-pipeline
+      WHISPER_BIN: /opt/whisper.cpp/main
+      WHISPER_MODEL: /opt/whisper.cpp/models/ggml-small.bin
+      WHISPER_LANG: pt
+      S3_BUCKET: conf-recordings
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://minio:9000
+    volumes:
+      - asterisk-monitor:/var/spool/asterisk/monitor:ro
+      - ./src:/opt/pipeline:ro
+    command: >
+      bash -c "while true; do
+        /opt/pipeline/post_call_pipeline.sh /var/spool/asterisk/monitor;
+        sleep 30;
+      done"
+    networks:
+      - conf-net
+
+  minio:
+    image: minio/minio:latest
+    container_name: conf-minio
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio-data:/data
+    networks:
+      - conf-net
+
+  minio-bootstrap:
+    image: minio/mc:latest
+    depends_on:
+      - minio
+    entrypoint: >
+      sh -c "
+        mc alias set local http://minio:9000 minioadmin minioadmin;
+        mc mb -p local/conf-recordings || true;
+        mc ilm import local/conf-recordings < /lifecycle.json;
+      "
+    volumes:
+      - ./tests/lifecycle.json:/lifecycle.json:ro
+    networks:
+      - conf-net
+
+volumes:
+  asterisk-monitor:
+  minio-data:
+
+networks:
+  conf-net:
+    driver: bridge

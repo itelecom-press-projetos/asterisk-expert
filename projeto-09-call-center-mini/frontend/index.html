@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mini Call Center - Wallboard</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <h1>Wallboard - Operacional</h1>
+        <div class="conn-state" id="conn-state">
+            <span class="dot" id="dot"></span>
+            <span id="conn-label">Conectando...</span>
+        </div>
+        <div class="ts" id="ts"></div>
+    </header>
+
+    <main>
+        <section class="queues">
+            <h2>Filas</h2>
+            <div class="cards" id="queues-cards">
+                <!-- preenchido dinamicamente -->
+            </div>
+        </section>
+
+        <section class="agents">
+            <h2>Agentes (10 PAs)</h2>
+            <div class="agent-grid" id="agents-grid">
+                <!-- preenchido dinamicamente -->
+            </div>
+        </section>
+
+        <section class="sla">
+            <h2>SLA 5min (% atendidas em &le; 20s)</h2>
+            <div class="sla-cards" id="sla-cards">
+                <!-- preenchido dinamicamente -->
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <small>
+            Mini Call Center - iTelecom Press Projetos.
+            Fonte de dados: ARI WebSocket -&gt; FastAPI SSE.
+            Bucket de SLA = 5min, alarme se &lt; 80% por 3 buckets seguidos.
+        </small>
+    </footer>
+
+    <script src="dashboard.js"></script>
+</body>
+</html>

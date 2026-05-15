@@ -1,0 +1,49 @@
+# docker-compose.yml — Projeto 11 (otimizacao softmix)
+#
+# Dois containers:
+#   - asterisk: Asterisk 22 com confbridge.conf montado de etc/
+#   - sipp:     gerador de carga
+#
+# Reproducao local:
+#   docker compose up -d
+#   ./benchmarks/run-baseline.sh
+#   ./benchmarks/run-tuned.sh
+#   python3 benchmarks/compare.py benchmarks/results/
+
+services:
+  asterisk:
+    image: andrius/asterisk:22-current
+    container_name: prj11-asterisk
+    network_mode: host  # facilita SIPp local (porta 5060 direto)
+    volumes:
+      - ./etc/confbridge.conf:/etc/asterisk/confbridge.conf:ro
+      - ./etc/confbridge-baseline.conf:/etc/asterisk/confbridge-baseline.conf:ro
+      - ./etc/confbridge-tuned.conf:/etc/asterisk/confbridge-tuned.conf:ro
+      - ./benchmarks/results:/results
+    cap_add:
+      - SYS_NICE
+      - SYS_RESOURCE
+    ulimits:
+      nofile: 65535
+      memlock: -1
+    # Affinity simulado via cpuset — em prod, usar systemd CPUAffinity
+    cpuset: "0-3"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "asterisk", "-rx", "core show version"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  sipp:
+    image: ctaloi/sipp:latest
+    container_name: prj11-sipp
+    network_mode: host
+    volumes:
+      - ./benchmarks:/scenarios:ro
+      - ./benchmarks/results:/results
+    entrypoint: ["sleep", "infinity"]  # mantem rodando, scripts disparam sipp via exec
+    depends_on:
+      asterisk:
+        condition: service_healthy
+    restart: unless-stopped

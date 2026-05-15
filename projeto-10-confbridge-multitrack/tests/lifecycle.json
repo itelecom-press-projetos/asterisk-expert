@@ -1,0 +1,26 @@
+{
+  "Rules": [
+    {
+      "ID": "conf-retention-90d-LGPD",
+      "Status": "Enabled",
+      "Filter": {
+        "Tag": {
+          "Key": "retention",
+          "Value": "90d"
+        }
+      },
+      "Transitions": [
+        {
+          "Days": 30,
+          "StorageClass": "STANDARD_IA"
+        }
+      ],
+      "Expiration": {
+        "Days": 90
+      },
+      "AbortIncompleteMultipartUpload": {
+        "DaysAfterInitiation": 1
+      }
+    }
+  ]
+}

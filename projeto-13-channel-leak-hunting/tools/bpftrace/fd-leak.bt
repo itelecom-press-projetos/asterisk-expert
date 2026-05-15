@@ -1,0 +1,71 @@
+#!/usr/bin/env bpftrace
+/*
+ * fd-leak.bt — Monitora syscalls open/close/socket no processo Asterisk
+ * para diagnosticar leak de file descriptors.
+ *
+ * Uso:
+ *   sudo bpftrace -p $(pgrep -n asterisk) tools/bpftrace/fd-leak.bt
+ *
+ * Saída a cada 10s:
+ *   open=2000 close=1980 sockets=42 diff=20
+ *
+ * Quando suspeitar:
+ *   - "diff" cresce monotônico                 -> leak de fd
+ *   - sockets crescem muito mais que open      -> leak em rtp/RTCP
+ *   - open cresce muito mais que sockets       -> leak em MixMonitor/Record
+ *
+ * Combine com:
+ *   ls /proc/$(pgrep asterisk)/fd | wc -l
+ *
+ * Pré-requisitos: mesmos de channel-create-vs-destroy.bt.
+ */
+
+BEGIN
+{
+	printf("Monitorando fd lifecycle no Asterisk. Ctrl-C para sair.\n");
+	printf("%-10s %-10s %-10s %-10s %-10s\n",
+	       "TIME", "open", "close", "socket", "diff");
+}
+
+tracepoint:syscalls:sys_enter_openat
+/pid == cpid/
+{
+	@open = count();
+}
+
+tracepoint:syscalls:sys_enter_close
+/pid == cpid/
+{
+	@close = count();
+}
+
+tracepoint:syscalls:sys_enter_socket
+/pid == cpid/
+{
+	@socket = count();
+}
+
+interval:s:10
+{
+	$now = nsecs / 1000000000;
+	$o = (int64)@open;
+	$c = (int64)@close;
+	$s = (int64)@socket;
+	printf("%-10lld %-10lld %-10lld %-10lld %-10lld\n",
+	       $now, $o, $c, $s, ($o + $s) - $c);
+}
+
+END
+{
+	print(@open);
+	print(@close);
+	print(@socket);
+}
+
+/*
+ * Nota: usamos tracepoints syscalls (mais portáveis) em vez de uprobes
+ * em libc para não depender de versão glibc específica.
+ *
+ * O filtro /pid == cpid/ é resolvido pelo bpftrace usando o PID passado
+ * em -p. Em runtime, nada custa: o kernel só dispara para o pid alvo.
+ */

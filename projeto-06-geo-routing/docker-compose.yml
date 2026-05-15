@@ -1,0 +1,77 @@
+###############################################################################
+# docker-compose.yml — modo LOCAL (sem AWS) para o projeto-06-geo-routing.
+#
+# Sobe:
+#   - 1× OpenSIPS edge (porta 5060/UDP exposta)
+#   - 3× Asterisk 22 (asterisk-us, asterisk-sa, asterisk-eu) representando
+#     as 3 regiões. Cada um tem pjsip e dialplan próprios, mas mesma rede
+#     bridge — o OpenSIPS dispatcha por geoip2 simulado (na prática, no
+#     compose o IP-source é sempre da bridge, então a função geo é mockada
+#     pelo From-domain — ver opensips.cfg).
+#
+# Uso:
+#   docker compose up -d
+#   docker compose logs -f opensips
+#
+# Teste:
+#   docker compose exec asterisk-us asterisk -rx "core show channels"
+#   sipp -sf tests/sipp-scenario.xml -s test 127.0.0.1:5060
+###############################################################################
+
+services:
+  opensips:
+    image: opensips/opensips:3.5
+    container_name: geo-opensips
+    network_mode: host          # host net para SIP funcionar sem NAT
+    volumes:
+      - ./opensips/opensips.cfg:/etc/opensips/opensips.cfg:ro
+      - ./opensips/dispatcher.list:/etc/opensips/dispatcher.list:ro
+      - ./opensips/geoip2.cfg:/etc/opensips/geoip2.cfg:ro
+    restart: unless-stopped
+    command: opensips -F -f /etc/opensips/opensips.cfg
+
+  asterisk-us:
+    image: andrius/asterisk:22.0
+    container_name: geo-ast-us
+    environment:
+      - AST_REGION=us-east-1
+    ports:
+      - "15060:5060/udp"
+      - "15061:5061/tcp"
+      - "10000-10100:10000-10100/udp"
+    volumes:
+      - ./asterisk/pjsip-us-east-1.conf:/etc/asterisk/pjsip.conf:ro
+      - ./asterisk/extensions.conf:/etc/asterisk/extensions.conf:ro
+    restart: unless-stopped
+
+  asterisk-sa:
+    image: andrius/asterisk:22.0
+    container_name: geo-ast-sa
+    environment:
+      - AST_REGION=sa-east-1
+    ports:
+      - "25060:5060/udp"
+      - "25061:5061/tcp"
+      - "11000-11100:10000-10100/udp"
+    volumes:
+      - ./asterisk/pjsip-sa-east-1.conf:/etc/asterisk/pjsip.conf:ro
+      - ./asterisk/extensions.conf:/etc/asterisk/extensions.conf:ro
+    restart: unless-stopped
+
+  asterisk-eu:
+    image: andrius/asterisk:22.0
+    container_name: geo-ast-eu
+    environment:
+      - AST_REGION=eu-west-1
+    ports:
+      - "35060:5060/udp"
+      - "35061:5061/tcp"
+      - "12000-12100:10000-10100/udp"
+    volumes:
+      - ./asterisk/pjsip-eu-west-1.conf:/etc/asterisk/pjsip.conf:ro
+      - ./asterisk/extensions.conf:/etc/asterisk/extensions.conf:ro
+    restart: unless-stopped
+
+networks:
+  default:
+    name: geo-routing
